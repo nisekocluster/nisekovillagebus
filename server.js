@@ -4,6 +4,7 @@ const { Pool } = require('pg');
 const jwt      = require('jsonwebtoken');
 const cors     = require('cors');
 const path     = require('path');
+const crypto   = require('crypto');
 const fs       = require('fs');
 const mailer   = require('./mailer');
 
@@ -36,6 +37,83 @@ const USERS = {
 app.set('trust proxy', 1);   // Railway proxy → real client IP for rate limiting
 app.use(cors());
 app.use(express.json());
+// ── Site lock (pre-launch) ─────────────────────────────────────────────────
+// SITE_PASSWORD set in Railway → visitors only get a "Coming soon" page and cannot
+// book, cancel or be tracked. Open /preview and type the password to see the real site.
+// SITE_PASSWORD removed → site open to everyone. /admin keeps its own login either way.
+const SITE_PASSWORD  = (process.env.SITE_PASSWORD || '').trim();
+const PREVIEW_COOKIE = 'nv_preview';
+const PREVIEW_DAYS   = 30;
+const LOCK_OPEN_PATHS = new Set(['/admin', '/admin/', '/nvbusadmin.html', '/api/auth', '/api/auth/refresh', '/api/health']);
+
+const sha256 = s => crypto.createHash('sha256').update(String(s)).digest();
+const safeEqual = (a, b) => crypto.timingSafeEqual(sha256(a), sha256(b));
+// The password is part of the signature: changing it signs every previewer out.
+const signPreview = exp => crypto.createHmac('sha256', JWT_SECRET).update(`preview:${exp}:${SITE_PASSWORD}`).digest('hex');
+
+function hasPreview(req) {
+  const m = (req.headers.cookie || '').match(/(?:^|;\s*)nv_preview=(\d+)\.([a-f0-9]{64})(?:;|$)/);
+  return !!m && Number(m[1]) > Date.now() && safeEqual(m[2], signPreview(m[1]));
+}
+
+const lockPage = body => `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>Niseko Village Bus</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:32px 20px;background:#102c58;color:#fff;font:16px/1.7 system-ui,-apple-system,"Hiragino Sans","Noto Sans",sans-serif;text-align:center}
+main{width:100%;max-width:440px}
+h1{margin:0 0 8px;font:400 34px/1.25 Georgia,"Times New Roman",serif}
+p{margin:0 0 6px}.brand{margin-bottom:28px;color:#e0bf6a}.langs{margin-top:28px;color:#c5d0e4;font-size:15px}
+label{display:block;margin:24px 0 6px;text-align:left}
+input,button{width:100%;padding:12px 14px;border-radius:6px;font:inherit}
+input{border:1px solid #8fa3c7;background:#fff;color:#102c58}
+button{margin-top:12px;border:0;background:#e0bf6a;color:#102c58;font-weight:600;cursor:pointer}
+.err{margin-top:14px;color:#ffc9c2}
+</style></head><body><main><p class="brand">Niseko Village Bus</p>${body}</main></body></html>`;
+
+const SOON_PAGE = lockPage(`<h1>Coming soon</h1><p>Online reservations are not open yet.</p>
+<div class="langs"><p lang="ja">オンライン予約はまだ開始しておりません。</p><p lang="ko">온라인 예약은 아직 시작되지 않았습니다.</p><p lang="zh">在线预订尚未开放。</p></div>`);
+
+const previewForm = err => lockPage(`<h1>Preview</h1><p>Enter the password to see the site.</p>
+<form method="post" action="/preview"><label for="pw">Password</label>
+<input id="pw" name="password" type="password" autocomplete="current-password" required autofocus>
+<button type="submit">Enter</button>${err ? `<p class="err" role="alert">${err}</p>` : ''}</form>`);
+
+const _previewFails = new Map();               // failed passwords per IP (in memory only)
+setInterval(() => _previewFails.clear(), 15 * 60 * 1000).unref();
+
+app.get('/preview', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  if (!SITE_PASSWORD || hasPreview(req)) return res.redirect('/');
+  res.send(previewForm());
+});
+
+app.post('/preview', express.urlencoded({ extended: false }), (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  if (!SITE_PASSWORD) return res.redirect('/');
+  const ip = req.ip || 'unknown';
+  if ((_previewFails.get(ip) || 0) >= 10) return res.status(429).send(previewForm('Too many attempts. Try again in 15 minutes.'));
+  if (!safeEqual(String(req.body?.password || '').trim(), SITE_PASSWORD)) {
+    _previewFails.set(ip, (_previewFails.get(ip) || 0) + 1);
+    return res.status(401).send(previewForm('Wrong password.'));
+  }
+  const maxAge = PREVIEW_DAYS * 24 * 60 * 60 * 1000;
+  const exp = Date.now() + maxAge;
+  res.cookie(PREVIEW_COOKIE, `${exp}.${signPreview(exp)}`, { maxAge, httpOnly: true, sameSite: 'lax', secure: req.secure });
+  res.redirect(303, '/');
+});
+
+// Everything not listed in LOCK_OPEN_PATHS is closed, so new pages/routes are locked by default.
+app.use((req, res, next) => {
+  if (!SITE_PASSWORD || LOCK_OPEN_PATHS.has(req.path.toLowerCase()) || hasPreview(req)) return next();
+  if (req.path.toLowerCase().startsWith('/api/')) {
+    if (req.headers.authorization) return requireAuth(req, res, next);   // admin panel
+    return res.status(503).json({ error: 'Reservations are not open yet' });
+  }
+  res.set({ 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' }).send(SOON_PAGE);
+});
+
 app.use(express.static(path.join(__dirname, 'public')));
 
 // ── Auth middleware ────────────────────────────────────────────────────────
@@ -578,4 +656,4 @@ async function initDb() {
 
 initDb()
   .catch(e => console.error('DB init error:', e.message))
-  .finally(() => app.listen(PORT, () => console.log(`NVBus API running on port ${PORT}`)));
+  .finally(() => app.listen(PORT, () => console.log(`NVBus API running on port ${PORT} — site ${SITE_PASSWORD ? 'LOCKED (SITE_PASSWORD set)' : 'OPEN to everyone'}`)));
