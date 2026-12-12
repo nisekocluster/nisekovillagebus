@@ -56,29 +56,52 @@ function hasPreview(req) {
   return !!m && Number(m[1]) > Date.now() && safeEqual(m[2], signPreview(m[1]));
 }
 
-const lockPage = body => `<!doctype html>
+// Background photo of the lock pages: upload coming-soon.jpg to public/.
+const LOCK_PHOTO = '/coming-soon.jpg';
+LOCK_OPEN_PATHS.add(LOCK_PHOTO);
+
+const lockPage = (title, body) => `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex"><title>Niseko Village Bus</title>
+<meta name="robots" content="noindex"><meta name="theme-color" content="#0e2d5c"><title>${title}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500&family=DM+Sans:wght@400;500&family=Shippori+Mincho:wght@500&display=swap">
 <style>
-*{box-sizing:border-box}
-body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:32px 20px;background:#102c58;color:#fff;font:16px/1.7 system-ui,-apple-system,"Hiragino Sans","Noto Sans",sans-serif;text-align:center}
-main{width:100%;max-width:440px}
-h1{margin:0 0 8px;font:400 34px/1.25 Georgia,"Times New Roman",serif}
-p{margin:0 0 6px}.brand{margin-bottom:28px;color:#e0bf6a}.langs{margin-top:28px;color:#c5d0e4;font-size:15px}
-label{display:block;margin:24px 0 6px;text-align:left}
-input,button{width:100%;padding:12px 14px;border-radius:6px;font:inherit}
-input{border:1px solid #8fa3c7;background:#fff;color:#102c58}
-button{margin-top:12px;border:0;background:#e0bf6a;color:#102c58;font-weight:600;cursor:pointer}
-.err{margin-top:14px;color:#ffc9c2}
-</style></head><body><main><p class="brand">Niseko Village Bus</p>${body}</main></body></html>`;
+*{box-sizing:border-box;margin:0}
+body{position:relative;display:flex;flex-direction:column;align-items:center;min-height:100vh;min-height:100svh;
+  padding:clamp(34px,7vh,65px) 28px clamp(40px,8vh,72px);text-align:center;color:#f8f4ec;
+  background:linear-gradient(rgba(14,45,92,.49),rgba(14,45,92,.3) 25%,rgba(14,45,92,.69) 55%,rgba(14,45,92,.79)),url(${LOCK_PHOTO}) 50% 43%/cover no-repeat #0e2d5c;
+  font:400 18px/1.6 "DM Sans",system-ui,-apple-system,"Hiragino Sans","Apple SD Gothic Neo","PingFang SC","Noto Sans CJK JP",sans-serif}
+body::before{content:"";position:absolute;inset:clamp(12px,2vw,24px);border:1px solid rgba(240,189,105,.35);pointer-events:none}
+.brand{font:500 clamp(25px,2vw,29px)/1.3 "Cormorant Garamond",Georgia,serif;letter-spacing:.03em}
+main{margin:auto 0;padding-top:clamp(20px,8vh,90px);width:100%;animation:enter 1.2s ease-out both}
+.ornament{display:flex;align-items:center;justify-content:center;gap:16px;margin-bottom:clamp(12px,2.6vh,25px);color:#f0bd69}
+.ornament::before,.ornament::after{content:"";width:48px;height:1px;background:currentColor;opacity:.65}
+.ornament span{width:7px;height:7px;border:1px solid;transform:rotate(45deg)}
+h1{font:400 clamp(58px,min(17.4vw,24vh),170px)/1.04 "Cormorant Garamond",Georgia,serif;letter-spacing:-.04em;color:#f0bd69}
+@media(min-width:700px){h1{font-size:clamp(76px,min(11.8vw,24vh),170px)}}
+.lead{font-size:min(1em,4.5vw);margin-top:clamp(14px,3vh,30px)}
+.langs{display:grid;gap:6px;margin-top:clamp(10px,2.4vh,24px);padding:0;list-style:none;font-size:min(17px,4.4vw)}
+[lang=ja]{font-size:min(1em,3.9vw);font-family:"Shippori Mincho","Hiragino Mincho ProN",serif;font-weight:500}
+form{max-width:340px;margin:24px auto 0;text-align:left}
+label{display:block;margin-bottom:6px}
+input,button{width:100%;min-height:48px;padding:10px 14px;border:0;border-radius:4px;font:inherit;color:#0e2d5c}
+input{background:#fff}
+button{margin-top:10px;background:#f0bd69;font-weight:500;cursor:pointer}
+button:hover{background:#f7cf8c}
+input:focus-visible,button:focus-visible{outline:3px solid #fff;outline-offset:3px}
+.err{margin-top:12px;padding:8px 12px;border-radius:4px;background:#fff;color:#a3231a}
+@keyframes enter{from{opacity:0;transform:translateY(10px)}}
+@media(prefers-reduced-motion:reduce){main{animation:none}}
+</style></head><body><p class="brand">Niseko Village Bus</p><main><div class="ornament" aria-hidden="true"><span></span></div>${body}</main></body></html>`;
 
-const SOON_PAGE = lockPage(`<h1>Coming soon</h1><p>Online reservations are not open yet.</p>
-<div class="langs"><p lang="ja">オンライン予約はまだ開始しておりません。</p><p lang="ko">온라인 예약은 아직 시작되지 않았습니다.</p><p lang="zh">在线预订尚未开放。</p></div>`);
+const SOON_PAGE = lockPage('Coming soon | Niseko Village Bus', `<h1>Coming soon</h1>
+<p class="lead">Online reservations are not open yet.</p>
+<ul class="langs"><li lang="ja">オンライン予約はまだ開始しておりません。</li><li lang="ko">온라인 예약은 아직 시작되지 않았습니다.</li><li lang="zh-Hans">在线预订尚未开放。</li></ul>`);
 
-const previewForm = err => lockPage(`<h1>Preview</h1><p>Enter the password to see the site.</p>
+const previewForm = err => lockPage('Preview | Niseko Village Bus', `<h1>Preview</h1>
 <form method="post" action="/preview"><label for="pw">Password</label>
 <input id="pw" name="password" type="password" autocomplete="current-password" required autofocus>
-<button type="submit">Enter</button>${err ? `<p class="err" role="alert">${err}</p>` : ''}</form>`);
+<button type="submit">See the site</button>${err ? `<p class="err" role="alert">${err}</p>` : ''}</form>`);
 
 const _previewFails = new Map();               // failed passwords per IP (in memory only)
 setInterval(() => _previewFails.clear(), 15 * 60 * 1000).unref();
