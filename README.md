@@ -62,6 +62,18 @@ Correos que se envían:
 
 Sin `RESEND_API_KEY` no se envía nada (solo queda en el log). Los horarios de recogida del correo están copiados en `mailer.js` (`BUS_TIMES`): si cambian los buses en el HTML, actualizarlos ahí también.
 
+### 4c. Candado antes del lanzamiento — `SITE_PASSWORD`
+| `SITE_PASSWORD` en Railway | Qué pasa |
+|----------------------------|----------|
+| con una contraseña         | los visitantes solo ven "Coming soon" y no pueden reservar ni cancelar |
+| borrada / vacía            | la web queda abierta para todos |
+
+- Para entrar: `https://nisekovillagebus.com/preview` → contraseña (el navegador la recuerda 30 días).
+- `/admin` no cambia: sigue con su propio login.
+- Foto de fondo: `coming-soon.jpg`, en `public/`. Si falta, la página sale con fondo azul liso.
+- Cambiar la contraseña cierra la sesión de todos los que habían entrado.
+- Lanzamiento: poner `TEST_MODE = false` en `nisekovillagebus.html` y `staff.html`, y después borrar `SITE_PASSWORD`.
+
 ### 5. Deploy
 ```bash
 railway up
